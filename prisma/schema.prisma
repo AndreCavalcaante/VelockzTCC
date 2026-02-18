@@ -1,0 +1,169 @@
+// schema.prisma
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+  directUrl = env("DIRECT_URL")
+}
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+// Enums
+enum UserRole {
+  ADMIN
+  DRIVER
+  MANAGER
+}
+
+enum VehicleStatus {
+  ACTIVE
+  IN_MAINTENANCE
+  INACTIVE
+  SOLD
+}
+
+enum FuelType {
+  GASOLINE
+  DIESEL
+  ETHANOL
+  ELECTRIC
+  HYBRID
+}
+
+// 1. Organization (Multi-tenant Root)
+model Organization {
+  id          String   @id @default(cuid())
+  name        String
+  slug        String   @unique // For subdomains or clean URLs
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+  
+  // Relations
+  users       User[]
+  vehicles    Vehicle[]
+  maintenances Maintenance[]
+  fuelLogs    FuelLog[]
+  alerts      Alert[]
+}
+
+// 2. Users (Scoped to Organization)
+model User {
+  id             String   @id @default(cuid())
+  clerkId        String   @unique // External Auth Provider ID
+  email          String
+  fullName       String?
+  role           UserRole @default(DRIVER)
+  
+  organizationId String
+  organization   Organization @relation(fields: [organizationId], references: [id])
+  
+  assignedVehicles Vehicle[] // If a driver is assigned specific cars
+  fuelLogs         FuelLog[] // Who logged the fuel
+  
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  @@index([organizationId])
+}
+
+// 3. Vehicles
+model Vehicle {
+  id             String        @id @default(cuid())
+  name           String        // "Truck 01"
+  licensePlate   String        
+  vin            String?
+  make           String
+  model          String
+  year           Int
+  status         VehicleStatus @default(ACTIVE)
+  fuelType       FuelType
+  
+  // Rental Info
+  rentalCost     Float?        @default(0)
+  rentalStartDate DateTime?
+  rentalEndDate   DateTime?
+  
+  organizationId String
+  organization   Organization  @relation(fields: [organizationId], references: [id])
+  
+  assignedDriverId String?
+  assignedDriver   User?         @relation(fields: [assignedDriverId], references: [id])
+  
+  maintenances   Maintenance[]
+  fuelLogs       FuelLog[]
+  alerts         Alert[]
+
+  createdAt      DateTime      @default(now())
+  updatedAt      DateTime      @updatedAt
+
+  @@unique([organizationId, licensePlate]) // Prevent duplicate plates in same org
+  @@index([organizationId])
+}
+
+// 4. Fuel Logs
+model FuelLog {
+  id             String   @id @default(cuid())
+  date           DateTime @default(now())
+  odometer       Int      // Mileage at fill-up
+  liters         Float
+  pricePerLiter  Float
+  totalCost      Float
+  fullTank       Boolean  @default(true)
+  
+  receiptUrl     String?  // Photo of receipt
+  
+  vehicleId      String
+  vehicle        Vehicle  @relation(fields: [vehicleId], references: [id])
+  
+  driverId       String
+  driver         User     @relation(fields: [driverId], references: [id])
+
+  organizationId String
+  organization   Organization @relation(fields: [organizationId], references: [id])
+
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  @@index([vehicleId])
+  @@index([organizationId])
+}
+
+// 5. Maintenances
+model Maintenance {
+  id             String   @id @default(cuid())
+  title          String   // "Oil Change"
+  description    String?
+  cost           Float
+  date           DateTime
+  odometer       Int?
+  
+  status         String   @default("COMPLETED") // PENDING, IN_PROGRESS, COMPLETED
+  
+  vehicleId      String
+  vehicle        Vehicle  @relation(fields: [vehicleId], references: [id])
+  
+  organizationId String
+  organization   Organization @relation(fields: [organizationId], references: [id])
+
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  @@index([vehicleId])
+}
+
+// 6. Alerts (Notifications)
+model Alert {
+  id             String   @id @default(cuid())
+  type           String   // "MAINTENANCE_DUE", "INSURANCE_EXPIRING"
+  message        String
+  isRead         Boolean  @default(false)
+  triggeredAt    DateTime @default(now())
+
+  vehicleId      String?
+  vehicle        Vehicle? @relation(fields: [vehicleId], references: [id])
+
+  organizationId String
+  organization   Organization @relation(fields: [organizationId], references: [id])
+}
